@@ -1,0 +1,82 @@
+name: Windows Cloud PC - Servidor FiveM (AnyDesk Protegido)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Iniciando Servidor FiveM (Modo Temporário)
+    runs-on: windows-latest
+    timeout-minutes: 10080   # Máximo 7 dias
+
+    steps:
+      - name: Downloading & Installing Essentials
+        run: |
+          Write-Host "Baixando componentes essenciais..."
+          Invoke-WebRequest -Uri "https://www.dropbox.com/scl/fi/7eiczvgil84czu55dxep3/Downloads.bat?rlkey=wzdc1wxjsph2b7r0atplmdz3p&dl=1" -OutFile "Downloads.bat"
+          cmd /c Downloads.bat
+
+      - name: Configurando AnyDesk (Senha Mantida)
+        run: |
+          Write-Host "Instalando e configurando AnyDesk (protegido com senha)..."
+          if (Test-Path "start.bat") {
+            cmd /c start.bat
+          } else {
+            Write-Host "ERRO: start.bat não encontrado!"
+            exit 1
+          }
+
+          Start-Sleep -Seconds 15
+
+          # Garante acesso não supervisionado (mas com senha)
+          reg add "HKCU\Software\AnyDesk" /v "UnattendedAccess" /t REG_DWORD /d 1 /f
+          reg add "HKCU\Software\AnyDesk" /v "InteractiveAccess" /t REG_DWORD /d 0 /f
+
+          Write-Host "AnyDesk pronto - use a senha configurada no start.bat"
+
+      - name: Desativando Firewall e Liberando Portas para FiveM
+        run: |
+          Write-Host "Desativando Firewall para o servidor FiveM ficar público..."
+
+          # Desativa completamente o Windows Firewall
+          Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False
+          netsh advfirewall set allprofiles state off
+
+          # Cria regras específicas para FiveM (caso o firewall volte)
+          New-NetFirewallRule -DisplayName "FiveM Server UDP" -Direction Inbound -Protocol UDP -LocalPort 30120 -Action Allow
+          New-NetFirewallRule -DisplayName "FiveM Server TCP" -Direction Inbound -Protocol TCP -LocalPort 30120 -Action Allow
+          New-NetFirewallRule -DisplayName "FiveM txAdmin" -Direction Inbound -Protocol TCP -LocalPort 40120 -Action Allow
+
+          Write-Host "Firewall desativado + regras criadas para portas 30120 (TCP/UDP) e 40120 (TCP)"
+
+      - name: Mostrar IP Público da Máquina (para jogadores conectarem)
+        run: |
+          Write-Host "Obtendo IP público atual..."
+          $ip = Invoke-RestMethod -Uri "https://api.ipify.org?format=text"
+          Write-Host "══════════════════════════════════════"
+          Write-Host "IP PÚBLICO DA MÁQUINA: $ip"
+          Write-Host "Porta padrão FiveM: 30120"
+          Write-Host "Jogadores devem conectar em: $ip:30120"
+          Write-Host "══════════════════════════════════════"
+          Write-Host "Copie esse IP e compartilhe com os jogadores!"
+
+      - name: Monitor AnyDesk + Preparar para FiveM
+        run: |
+          Write-Host "Monitoramento do AnyDesk iniciado..."
+          while ($true) {
+            $process = Get-Process -Name "AnyDesk" -ErrorAction SilentlyContinue
+            if (-not $process) {
+              Write-Host "$(Get-Date) - AnyDesk caiu. Reiniciando..."
+              cmd /c start.bat
+              Start-Sleep -Seconds 10
+            }
+            Start-Sleep -Seconds 300
+          }
+
+      - name: Keep Runner Alive (7 dias)
+        run: |
+          Write-Host "✅ Servidor FiveM iniciado com sucesso!"
+          Write-Host "→ AnyDesk protegido com senha (só você acessa)"
+          Write-Host "→ Firewall aberto para jogadores entrarem"
+          Write-Host "→ A máquina vai rodar por até 7 dias"
+          Start-Sleep -Seconds 604800
